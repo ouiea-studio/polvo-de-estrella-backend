@@ -34,6 +34,16 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// MODO LOCAL (npm run local, ver local.js): este mismo servidor sirve la app ya compilada, en el mismo
+// puerto que Socket.IO. Así los iPads abren http://IP-del-Mac:3000 y la página se conecta al servidor
+// desde el que se cargó. En Render no se define SERVIR_APP y no cambia nada (la app es un Static Site).
+if (process.env.SERVIR_APP) {
+  app.use(express.static(process.env.SERVIR_APP, {
+    // index.html siempre fresco; los archivos de /assets llevan su huella en el nombre
+    setHeaders(res, ruta) { if (ruta.endsWith('.html') || ruta.endsWith('ajustes.json')) res.setHeader('Cache-Control', 'no-cache'); },
+  }));
+}
+
 const server = http.createServer(app);
 const io = new Server(server, { cors: opcionesCors });
 
@@ -144,6 +154,7 @@ io.on('connection', (socket) => {
   manejar('ajustes:cambiar', (datos) => {
     const ajustes = sala.cambiarAjustes(datos);
     io.emit('ajustes:cambiados', ajustes);
+    if (datos.modulos !== undefined) sala.aplicarLimiteATodos().forEach((d) => io.emit('instrumento:disolviendo', d));
     return { ajustes };
   });
   manejar('obra:final', () => {
@@ -181,7 +192,12 @@ setInterval(() => {
   if (r.cerrada) io.emit('obra:cerrada', {});
 }, PASO_MS);
 
-server.listen(PORT, () => {
+// HOST: en el modo local '0.0.0.0' (todas las interfaces de red, para los iPads). Sin definir, como
+// siempre (Render).
+const HOST = process.env.HOST;
+server.listen(...(HOST ? [PORT, HOST] : [PORT]), () => {
   console.log(`Polvo de Estrella · backend escuchando en el puerto ${PORT}`);
   console.log(`Orígenes permitidos: ${ORIGENES.join(', ')}`);
 });
+
+module.exports = { server, io }; // local.js espera a que escuche para mostrar la dirección

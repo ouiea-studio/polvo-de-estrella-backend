@@ -83,8 +83,9 @@ const POR_DEFECTO = {
 
 // Ajustes del director (segundos): sin interacción antes de disolverse, duración de la disolución
 // y duración del final de la obra.
-const RANGO_AJUSTES = { inactividad: [3, 600], disolucion: [1, 30], final: [5, 120] };
-const MAX_VIVOS = 3; // módulos vivos por dispositivo (tripulante)
+const RANGO_AJUSTES = { inactividad: [3, 600], disolucion: [1, 30], final: [5, 120], modulos: [1, 10] };
+const AJUSTES_ENTEROS = new Set(['modulos']); // ajustes que solo admiten números enteros
+// Módulos vivos por dispositivo (tripulante): estado.ajustes.modulos (3 por defecto, el director lo cambia).
 
 // RELOJ COMPARTIDO (10 nov): el servidor es la referencia del pulso. ancla = { t0, pulsos0, bpm }:
 // en el instante t0 (ms del reloj del servidor) el pulso iba en pulsos0 negras y desde ahí avanza a
@@ -99,7 +100,7 @@ const estado = {
   escala: { tonica: 'D', modo: 'dorico' },
   tripulantes: [],
   instrumentos: [],
-  ajustes: { inactividad: 45, disolucion: 2.5, final: 20 },
+  ajustes: { inactividad: 45, disolucion: 2.5, final: 20, modulos: 3 },
   obra: 'abierta', // 'abierta' | 'finalizando' | 'cerrada'
 };
 // Datos internos que no se envían: física y tiempos de cada instrumento (id → cuerpo)
@@ -276,11 +277,11 @@ function empezarDisolucion(instrumento, duracion, motivo, ahora) {
   c.vx = c.vz = 0;
   return { id: instrumento.id, duracion, motivo };
 }
-// Más de MAX_VIVOS vivos del mismo dueño → el más antiguo (salvo el que se acaba de tocar) se disuelve.
+// Más de estado.ajustes.modulos vivos del mismo dueño → el más antiguo (salvo el que se acaba de tocar) se disuelve.
 function aplicarLimite(duenoId, exceptoId, ahora) {
   const disueltos = [];
   let vivos = estado.instrumentos.filter((i) => i.dueno === duenoId && vivo(i));
-  while (vivos.length > MAX_VIVOS) {
+  while (vivos.length > estado.ajustes.modulos) {
     const candidatos = vivos.filter((i) => i.id !== exceptoId)
       .sort((a, b) => cuerpos.get(a.id).creado - cuerpos.get(b.id).creado);
     disueltos.push(empezarDisolucion(candidatos[0], estado.ajustes.disolucion, 'limite', ahora));
@@ -491,9 +492,16 @@ function instantanea(ahora = Date.now()) {
 function cambiarAjustes(cambios) {
   for (const [clave, [min, max]] of Object.entries(RANGO_AJUSTES)) {
     if (cambios[clave] === undefined) continue;
-    estado.ajustes[clave] = Math.min(max, Math.max(min, numero(cambios[clave], clave)));
+    const v = Math.min(max, Math.max(min, numero(cambios[clave], clave)));
+    estado.ajustes[clave] = AJUSTES_ENTEROS.has(clave) ? Math.round(v) : v;
   }
   return estado.ajustes;
+}
+// Al bajar el límite de módulos, a quien tenga de más se le disuelven los más antiguos (como al crear uno).
+function aplicarLimiteATodos(ahora = Date.now()) {
+  if (estado.obra !== 'abierta') return [];
+  const duenos = new Set(estado.instrumentos.map((i) => i.dueno));
+  return [...duenos].flatMap((d) => aplicarLimite(d, null, ahora));
 }
 
 // Todas las gemas se disuelven a la vez durante "final" segundos; después la estación queda cerrada.
@@ -544,6 +552,7 @@ module.exports = {
   paso,
   interaccion,
   cambiarAjustes,
+  aplicarLimiteATodos,
   iniciarFinal,
   reabrir,
   buscarTripulante,

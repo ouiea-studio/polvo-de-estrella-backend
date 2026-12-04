@@ -180,13 +180,31 @@ const esperar = (s, evento) => new Promise((resolve) => s.once(evento, resolve))
   revisar((await otro).id === m2.id, 'y entonces se disuelve el siguiente más antiguo (siguen 3 vivos)');
   revisar(!(await pedir(b, 'instrumento:tocar', { id: m1.id })).ok, 'otro tripulante no puede tocar (revivir) un módulo ajeno');
 
+  // límite ajustable por el director (módulos por tripulante)
+  revisar(u.estado.ajustes.modulos === 3, 'límite por defecto: 3 módulos por tripulante');
+  const bajar = esperar(c, 'instrumento:disolviendo');
+  const aj2 = await pedir(c, 'ajustes:cambiar', { modulos: 2 });
+  revisar(aj2.ok && aj2.ajustes.modulos === 2, 'el director baja el límite a 2');
+  const db = await bajar;
+  revisar(db.motivo === 'limite' && db.id === m1.id, 'al bajar el límite, al tripulante con 3 se le disuelve el más antiguo');
+  revisar((await pedir(c, 'ajustes:cambiar', { modulos: 7.6 })).ajustes.modulos === 8, 'el límite se redondea a entero');
+  revisar((await pedir(c, 'ajustes:cambiar', { modulos: 50 })).ajustes.modulos === 10, 'el límite no pasa de 10');
+  const bajarA1 = esperar(c, 'instrumento:disolviendo');
+  revisar((await pedir(c, 'ajustes:cambiar', { modulos: 0 })).ajustes.modulos === 1, 'el límite no baja de 1');
+  revisar((await bajarA1).id === m3.id, 'con límite 1 se disuelve también el siguiente más antiguo');
+  revisar(!(await pedir(c, 'ajustes:cambiar', { modulos: 'muchos' })).ok, 'un límite que no es número se rechaza');
+  await pedir(c, 'ajustes:cambiar', { modulos: 3 });
+  const m5 = await agregarEn(0, -9);
+  const vivosC = (await new Promise((r) => { const s2 = io(URL, { transports: ['websocket'] }); s2.on('connect', async () => { const u2 = await pedir(s2, 'unirse', {}); s2.disconnect(); r(u2.estado.instrumentos.filter((i) => i.dueno === u.tripulante?.id || [m1.id, m3.id, m4.id, m5.id].includes(i.id))); }); }));
+  revisar(vivosC.filter((i) => !i.disolucion).length === 2, `con el límite de nuevo en 3, crear otro no disuelve nada (2 vivos) (${vivosC.filter((i) => !i.disolucion).length})`);
+
   const aj = await pedir(c, 'ajustes:cambiar', { inactividad: 3, disolucion: 1, final: 500 });
   revisar(aj.ok && aj.ajustes.inactividad === 3 && aj.ajustes.final === 120, 'ajustes del director (con rango)');
   const porInactividad = esperar(c, 'instrumento:disolviendo');
   const borrado = new Promise((r) => c.on('instrumento:eliminado', (e) => e.motivo === 'inactividad' && r(e)));
   const di = await porInactividad;
   revisar(di.motivo === 'inactividad' && di.duracion === 1, 'sin interacción se disuelve por inactividad');
-  revisar([m1.id, m3.id, m4.id].includes((await borrado).id), 'al terminar la disolución el módulo se elimina');
+  revisar([m4.id, m5.id].includes((await borrado).id), 'al terminar la disolución el módulo se elimina');
   await espera(1300);
   await pedir(c, 'ajustes:cambiar', { inactividad: 600, disolucion: 6 });
 
@@ -228,7 +246,7 @@ const esperar = (s, evento) => new Promise((resolve) => s.once(evento, resolve))
   revisar((await pedir(b, 'obra:reabrir', {})).ok, 'REABRIR habilita la estación');
   const tras = await agregarEn(0, 0);
   revisar(!!tras, 'reabierta, se pueden crear módulos de nuevo');
-  await pedir(c, 'ajustes:cambiar', { inactividad: 45, disolucion: 2.5, final: 20 });
+  await pedir(c, 'ajustes:cambiar', { inactividad: 45, disolucion: 2.5, final: 20, modulos: 3 });
   c.disconnect();
   await espera(300);
 
