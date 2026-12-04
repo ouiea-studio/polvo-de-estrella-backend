@@ -140,11 +140,23 @@ function colorLibre() {
   return PALETA[contadorTripulantes % PALETA.length];
 }
 
+// Número del tripulante (4 dic): el más bajo que esté libre entre los conectados. Así en la función los
+// iPads son TRIPULANTE 1, 2, 3 y quien se reconecta o recarga vuelve a tomar un número bajo (antes era
+// un contador que solo crecía: 07, 12, 101…).
+function numeroLibre() {
+  const usados = new Set(estado.tripulantes.map((t) => t.numero));
+  let n = 1;
+  while (usados.has(n)) n += 1;
+  return n;
+}
+
 function agregarTripulante(id) {
   contadorTripulantes += 1;
+  const numero = numeroLibre();
   const tripulante = {
     id,
-    indicativo: 'TRIPULANTE ' + String(contadorTripulantes).padStart(2, '0'),
+    numero,
+    indicativo: 'TRIPULANTE ' + numero,
     color: colorLibre(),
   };
   estado.tripulantes.push(tripulante);

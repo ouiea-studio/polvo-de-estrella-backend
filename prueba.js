@@ -34,8 +34,24 @@ const esperar = (s, evento) => new Promise((resolve) => s.once(evento, resolve))
 
   const ua = await pedir(a, 'unirse', {});
   const ub = await pedir(b, 'unirse', {});
-  revisar(/^TRIPULANTE \d{2,}$/.test(ua.tu.indicativo), `indicativo: ${ua.tu.indicativo}`);
+  revisar(/^TRIPULANTE \d+$/.test(ua.tu.indicativo), `indicativo: ${ua.tu.indicativo}`);
   revisar(ua.tu.color !== ub.tu.color, `colores distintos: ${ua.tu.color} / ${ub.tu.color}`);
+  // Números de tripulante (4 dic): el más bajo libre; quien se va deja su número para el siguiente.
+  revisar(ua.tu.numero !== ub.tu.numero && ua.tu.indicativo === 'TRIPULANTE ' + ua.tu.numero, `números distintos: ${ua.tu.numero} / ${ub.tu.numero}`);
+  {
+    const c1 = await conectar();
+    const u1 = await pedir(c1, 'unirse', {});
+    const ocupados = new Set(u1.estado.tripulantes.map((t) => t.numero));
+    let menorLibre = 1; while (ocupados.has(menorLibre) && menorLibre !== u1.tu.numero) menorLibre += 1;
+    revisar(u1.tu.numero === menorLibre, `toma el número libre más bajo: ${u1.tu.numero}`);
+    c1.disconnect();
+    await new Promise((r) => setTimeout(r, 300));
+    const c2 = await conectar();
+    const u2 = await pedir(c2, 'unirse', {});
+    revisar(u2.tu.numero === u1.tu.numero, `quien llega después reutiliza el número que quedó libre (${u2.tu.numero})`);
+    c2.disconnect();
+    await new Promise((r) => setTimeout(r, 300));
+  }
 
   const avisoB = esperar(b, 'instrumento:agregado');
   const nuevo = await pedir(a, 'instrumento:agregar', { tipo: 'percusion', x: 3, z: -2, pasos: 8 });

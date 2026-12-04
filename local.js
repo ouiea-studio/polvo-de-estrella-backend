@@ -7,8 +7,10 @@
 //    Socket.IO de la misma dirección desde la que se cargó (nunca a localhost ni a Render).
 // 2. Enciende el servidor (server.js) en el puerto 3000, en todas las interfaces de red (0.0.0.0), y
 //    sirve esa app desde el mismo puerto.
-// 3. Imprime la dirección para los iPads (http://IP-del-Mac:3000) y su código QR. Si el Mac cambia de
-//    red (p. ej. se conecta al router después de arrancar), lo vuelve a imprimir.
+// 3. Imprime la dirección para los iPads (solo IP privada de la red local, preferencia en8 = cable) y
+//    su código QR (uno solo: todos los iPads abren la misma dirección; cada uno recibe su número de
+//    tripulante). Si el Mac cambia de red (p. ej. se conecta al router después de arrancar), lo
+//    vuelve a imprimir.
 //
 // El Mac del director abre http://localhost:3000: solo ahí suena (el navegador exige https o localhost
 // para el motor de audio). Los iPads (http://IP) son tripulantes y nunca generan audio.
@@ -67,8 +69,14 @@ server.on('error', (err) => {
 });
 
 // --- 3. Dirección para los iPads ---
-// Direcciones IPv4 del Mac en la red (sin la interna 127.0.0.1 ni las 169.254 sin router).
-// Primero el Wi-Fi y el cable (en0, en1…), luego la red que crea el Mac (bridge100) y el resto.
+// Solo IPs PRIVADAS de red local (192.168.x.x, 10.x.x.x, 172.16–31.x.x): nunca una pública
+// (p. ej. 157.253.x.x de la red de la universidad), que los iPads del router no alcanzan.
+// Preferencia: cable (en8), luego las demás en* (Wi-Fi en0…), luego la red que crea el Mac (bridge100).
+function esPrivada(ip) {
+  const [a, b] = ip.split('.').map(Number);
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 function direcciones() {
   const lista = [];
   for (const [nombre, ifaces] of Object.entries(os.networkInterfaces())) {
@@ -76,30 +84,34 @@ function direcciones() {
       const v4 = i.family === 'IPv4' || i.family === 4;
       if (!v4 || i.internal || i.address.startsWith('169.254.')) continue;
       if (/^(utun|awdl|llw|lo|gif|stf|anpi|ap)\d*/.test(nombre)) continue;
-      lista.push({ nombre, ip: i.address });
+      lista.push({ nombre, ip: i.address, privada: esPrivada(i.address) });
     }
   }
-  const orden = (n) => (/^en\d/.test(n) ? 0 : /^bridge/.test(n) ? 1 : 2);
+  const orden = (n) => (n === 'en8' ? 0 : /^en\d/.test(n) ? 1 : /^bridge/.test(n) ? 2 : 3);
   return lista.sort((a, b) => orden(a.nombre) - orden(b.nombre) || a.nombre.localeCompare(b.nombre, 'en', { numeric: true }));
 }
 
 function mostrar(lista) {
-  const linea = '  ' + '═'.repeat(58);
+  const linea = '  ' + '═'.repeat(70);
+  const privadas = lista.filter((d) => d.privada);
   console.log('\n' + linea);
   console.log('   ✦  POLVO DE ESTRELLA · MODO LOCAL (sin internet) · puerto ' + PUERTO);
   console.log(linea);
   console.log('\n   ESTE MAC (director, con sonido):   http://localhost:' + PUERTO);
-  console.log('   Vista domo en este Mac:            http://localhost:' + PUERTO + '/domo');
-  if (!lista.length) {
-    console.log('\n   ⚠  El Mac no está conectado a ninguna red todavía.');
-    console.log('      Conéctalo al Wi-Fi del router: la dirección de los iPads aparecerá aquí sola.');
+  console.log('   Domo por HDMI (TouchDesigner):     http://localhost:' + PUERTO + '/domo?encuadre=completo');
+  if (!privadas.length) {
+    console.log('\n   ⚠  El Mac no está en la red local del router (no tiene una IP 192.168.x.x ni 10.x.x.x).');
+    if (lista.length) console.log('      Ahora está en: ' + lista.map((d) => `${d.ip} (${d.nombre})`).join(' · ') + ' — los iPads del router no llegan ahí.');
+    console.log('      Conéctalo al router (cable o Wi-Fi): la dirección de los iPads aparecerá aquí sola.');
   } else {
-    const url = 'http://' + lista[0].ip + ':' + PUERTO;
-    console.log('\n   iPADS (tripulantes, sin sonido) — escriban en Safari o escaneen el QR:\n');
-    console.log('        ' + url + '\n');
-    if (qr) qr.generate(url, { small: true }, (texto) => console.log(texto.replace(/^/gm, '        ')));
-    if (lista.length > 1) {
-      console.log('   Otras redes de este Mac: ' + lista.slice(1).map((d) => `http://${d.ip}:${PUERTO} (${d.nombre})`).join(' · '));
+    const ip = privadas[0];
+    const base = 'http://' + ip.ip + ':' + PUERTO;
+    console.log('\n   iPADS (tripulantes, sin sonido) · red ' + ip.nombre + (ip.nombre === 'en8' ? ' (cable)' : ''));
+    console.log('   Escriban esta dirección en Safari o escaneen el QR con la cámara del iPad:\n');
+    console.log('        ' + base + '\n');
+    if (qr) qr.generate(base, { small: true }, (texto) => console.log(texto.replace(/\n+$/, '').replace(/^/gm, '        ') + '\n'));
+    if (privadas.length > 1) {
+      console.log('   Otras redes locales de este Mac: ' + privadas.slice(1).map((d) => `http://${d.ip}:${PUERTO} (${d.nombre})`).join(' · '));
     }
   }
   console.log('\n   Si macOS pregunta si "node" puede aceptar conexiones entrantes: PERMITIR.');
@@ -110,7 +122,7 @@ function mostrar(lista) {
 let ultima = null;
 function revisarRed() {
   const lista = direcciones();
-  const clave = lista.map((d) => d.ip).join(',');
+  const clave = lista.filter((d) => d.privada).map((d) => d.ip).join(',') + '|' + lista.length;
   if (clave === ultima) return;
   ultima = clave;
   mostrar(lista);
